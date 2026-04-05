@@ -16,7 +16,19 @@ export function createApp(options = {}) {
   const dataStore = options.dataStore ?? createDataStore(runtimeEnv);
   const app = express();
 
-  app.use(cors());
+  const corsOptions = runtimeEnv.corsOrigins.length
+    ? {
+        origin(origin, callback) {
+          if (!origin || runtimeEnv.corsOrigins.includes(origin)) {
+            callback(null, true);
+            return;
+          }
+          callback(new Error(`Origin ${origin} is not allowed by CORS.`));
+        }
+      }
+    : {};
+
+  app.use(cors(corsOptions));
   app.use(express.json());
   app.use('/uploads', express.static(runtimeEnv.uploadDir));
 

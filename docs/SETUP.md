@@ -59,6 +59,7 @@ The API can be configured with these environment variables:
 - `PORT`
 - `AUTH_SECRET`
 - `DEMO_PASSWORD`
+- `CORS_ORIGINS`
 - `SQLITE_PATH`
 - `DATABASE_URL`
 - `UPLOAD_DIR`

@@ -11,6 +11,7 @@ export function createEnv(overrides = {}) {
   const port = Number(overrides.port ?? process.env.PORT ?? 4000);
   const authSecret = overrides.authSecret ?? process.env.AUTH_SECRET ?? 'refatos-dev-secret';
   const demoPassword = overrides.demoPassword ?? process.env.DEMO_PASSWORD ?? 'refatos123';
+  const corsOriginsInput = overrides.corsOrigins ?? process.env.CORS_ORIGINS ?? '';
   const sqlitePathInput = overrides.sqlitePath ?? process.env.SQLITE_PATH ?? process.env.DATABASE_URL ?? path.join(dataDir, 'refatos.sqlite');
   const sqlitePath = path.isAbsolute(sqlitePathInput) ? sqlitePathInput : path.resolve(process.cwd(), sqlitePathInput);
   const uploadDirInput = overrides.uploadDir ?? process.env.UPLOAD_DIR ?? path.resolve(apiRootDir, 'uploads');
@@ -23,6 +24,12 @@ export function createEnv(overrides = {}) {
     port,
     authSecret,
     demoPassword,
+    corsOrigins: Array.isArray(corsOriginsInput)
+      ? corsOriginsInput.filter(Boolean)
+      : String(corsOriginsInput)
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean),
     sqlitePath,
     uploadDir: path.isAbsolute(uploadDirInput) ? uploadDirInput : path.resolve(process.cwd(), uploadDirInput),
     exportDir: path.isAbsolute(exportDirInput) ? exportDirInput : path.resolve(process.cwd(), exportDirInput),

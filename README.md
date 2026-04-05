@@ -48,6 +48,7 @@ Start here, then jump into the part you need:
 - [Setup Guide](./docs/SETUP.md)
 - [Architecture Notes](./docs/ARCHITECTURE.md)
 - [API Guide](./docs/API.md)
+- [InfinityFree + Render Deploy Guide](./docs/DEPLOY_INFINITYFREE_RENDER.md)
 - [Roadmap and Release Notes](./docs/ROADMAP.md)
 
 ## Project Structure
