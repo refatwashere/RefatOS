@@ -10,16 +10,33 @@ import { notFound } from './middleware/notFound.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { requireAuth } from './middleware/requireAuth.js';
 
+function normalizeOriginValue(value) {
+  if (!value) return '';
+
+  try {
+    const parsed = new URL(value);
+    return parsed.hostname.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return String(value)
+      .replace(/^https?:\/\//i, '')
+      .replace(/^www\./i, '')
+      .replace(/\/.*$/, '')
+      .toLowerCase();
+  }
+}
+
 export function createApp(options = {}) {
   const runtimeEnv = options.env ? createEnv(options.env) : defaultEnv;
   const eventBus = options.eventBus ?? new ModuleEventBus();
   const dataStore = options.dataStore ?? createDataStore(runtimeEnv);
   const app = express();
+  const allowedOriginHosts = new Set(runtimeEnv.corsOrigins.map((origin) => normalizeOriginValue(origin)).filter(Boolean));
 
   const corsOptions = runtimeEnv.corsOrigins.length
     ? {
         origin(origin, callback) {
-          if (!origin || runtimeEnv.corsOrigins.includes(origin)) {
+          const normalizedOrigin = normalizeOriginValue(origin);
+          if (!origin || runtimeEnv.corsOrigins.includes(origin) || allowedOriginHosts.has(normalizedOrigin)) {
             callback(null, true);
             return;
           }
