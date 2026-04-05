@@ -81,6 +81,19 @@ RefatOS/
 - Lesson and worksheet flows now use Resource Vault pickers
 - Worksheet drafts support question-level editing before export
 
+## Deployment Status
+
+The project can be hosted with a split setup such as `InfinityFree + Render`, but there are important limits:
+
+- The frontend is static and can be hosted on free static hosting
+- The backend requires a real Node server, so it must run on a service like Render
+- The current backend stores SQLite data and uploaded files on local disk
+- That makes the current deployment suitable for demos, previews, and light testing, not for durable production use
+
+If you use the InfinityFree + Render setup, follow:
+
+- [InfinityFree + Render Deploy Guide](./docs/DEPLOY_INFINITYFREE_RENDER.md)
+
 ## Verification
 
 ```bash

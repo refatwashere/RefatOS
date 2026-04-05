@@ -7,6 +7,11 @@ This file serves two audiences:
 
 ## Public Changelog
 
+### Unreleased
+
+- Added a deployment-status warning to the main README so hosting limits are visible from the repo front page
+- Added a root `AGENTS.md` rule to keep `CHANGELOG.md` updated after substantive repo changes
+
 ### v1.3 Complete
 
 RefatOS v1.3 closed with the project moving from a local prototype direction into a usable modular teacher workspace.
@@ -33,6 +38,15 @@ Key outcomes:
 - Relaxed CORS hostname matching to better handle `http`/`https` and `www`/non-`www` differences
 
 ## Engineering Log
+
+## Unreleased Working Notes
+
+- Added a `Deployment Status` section to `README.md`
+  - explains that static frontend hosting is easy
+  - explains that the current backend still depends on Node hosting plus local disk for SQLite/uploads
+  - links directly to the InfinityFree + Render guide
+- Added root `AGENTS.md`
+  - encodes a repo-local instruction that future substantive changes should also update `CHANGELOG.md`
 
 ## Repository History
 
