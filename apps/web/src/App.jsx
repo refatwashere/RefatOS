@@ -1,22 +1,23 @@
-import LoginCard from './components/LoginCard.jsx';
-import ModuleCard from './components/ModuleCard.jsx';
-import DashboardPanel from './features/dashboard/DashboardPanel.jsx';
+import AppShell from './features/app/AppShell.jsx';
+import LandingPage from './features/landing/LandingPage.jsx';
 import { frontendModules } from './features/modules/moduleRegistry.js';
 import { useWorkspaceData } from './hooks/useWorkspaceData.js';
 import { useAppStore } from './store/useAppStore.js';
 
 export default function App() {
-  const { activeModuleId, setActiveModuleId, authToken, currentUser, setSession } = useAppStore();
+  const { activeModuleId, setActiveModuleId, accessToken, currentUser } = useAppStore();
   const {
     serverModules,
     moduleData,
     templates,
+    notifications,
     error,
     flash,
     loading,
     summary,
     loadData,
     login,
+    logout,
     createItem,
     updateItem,
     removeItem,
@@ -24,10 +25,16 @@ export default function App() {
     removeTemplate,
     completeRecurring,
     generateWorksheetFromLesson,
-    uploadResource
+    uploadResource,
+    markNotificationRead
   } = useWorkspaceData();
 
-  const activeModule = frontendModules.find((moduleItem) => moduleItem.id === activeModuleId);
+  const visibleModules = frontendModules.filter((moduleItem) => {
+    if (!currentUser?.role) return true;
+    return !moduleItem.allowedRoles || moduleItem.allowedRoles.includes(currentUser.role);
+  });
+
+  const activeModule = visibleModules.find((moduleItem) => moduleItem.id === activeModuleId) || visibleModules[0];
   const ActivePanel = activeModule?.panel;
 
   const panelProps = activeModule ? {
@@ -44,80 +51,29 @@ export default function App() {
     onUpload: uploadResource
   } : {};
 
-  if (!authToken) {
-    return <LoginCard onLogin={login} error={error} />;
+  if (!accessToken) {
+    return <LandingPage onLogin={login} error={error} />;
   }
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand-block">
-          <p className="eyebrow">Teacher OS</p>
-          <h2>RefatOS</h2>
-          <p className="muted">A modular teaching desk that stays calm while features keep showing up.</p>
-        </div>
-        <button className={`nav-button ${activeModuleId === 'dashboard' ? 'active' : ''}`} onClick={() => setActiveModuleId('dashboard')}>
-          Home Dashboard
-        </button>
-        {frontendModules.map((moduleItem) => (
-          <button
-            key={moduleItem.id}
-            className={`nav-button ${activeModuleId === moduleItem.id ? 'active' : ''}`}
-            onClick={() => setActiveModuleId(moduleItem.id)}
-          >
-            {moduleItem.icon} {moduleItem.title}
-          </button>
-        ))}
-      </aside>
-
-      <main className="main-content">
-        <header className="topbar card">
-          <div>
-            <p className="eyebrow">v1.3 release workspace</p>
-            <h1>Secure, export-ready, attachment-friendly.</h1>
-          </div>
-          <div className="topbar-meta">
-            <span className="badge">{currentUser?.name || 'Teacher'}</span>
-            <span className="badge">Frontend modules: {frontendModules.length}</span>
-            <span className="badge">Backend modules: {serverModules.length}</span>
-            <span className="badge">Templates: {templates.length}</span>
-            <button className="ghost-button" onClick={loadData}>Refresh</button>
-            <button className="ghost-button" onClick={() => setSession({ token: '', user: null })}>Logout</button>
-          </div>
-        </header>
-
-        {flash && <div className="card flash-card">{flash}</div>}
-        {error && <div className="card error-card">{error}</div>}
-        {loading && <div className="card muted">Loading workspace...</div>}
-
-        {!loading && (
-          activeModuleId === 'dashboard' ? (
-            <>
-              <DashboardPanel
-                summary={summary}
-                reminders={moduleData['reminder-center']}
-                schedule={moduleData['schedule-organizer']}
-                lessons={moduleData['lesson-planner']}
-                worksheets={moduleData['worksheet-designer']}
-                templates={templates}
-                onOpenModule={setActiveModuleId}
-              />
-              <section className="module-grid">
-                {frontendModules.map((moduleItem) => (
-                  <ModuleCard
-                    key={moduleItem.id}
-                    moduleItem={moduleItem}
-                    isActive={activeModuleId === moduleItem.id}
-                    onOpen={() => setActiveModuleId(moduleItem.id)}
-                  />
-                ))}
-              </section>
-            </>
-          ) : (
-            ActivePanel ? <ActivePanel {...panelProps} /> : null
-          )
-        )}
-      </main>
-    </div>
+    <AppShell
+      activeModuleId={activeModuleId}
+      setActiveModuleId={setActiveModuleId}
+      currentUser={currentUser}
+      summary={summary}
+      visibleModules={visibleModules}
+      serverModules={serverModules}
+      notifications={notifications}
+      markNotificationRead={markNotificationRead}
+      flash={flash}
+      error={error}
+      loading={loading}
+      loadData={loadData}
+      logout={logout}
+      moduleData={moduleData}
+      templates={templates}
+      ActivePanel={ActivePanel}
+      panelProps={panelProps}
+    />
   );
 }

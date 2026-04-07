@@ -1,15 +1,25 @@
 import { create } from 'zustand';
+import { clearStoredSession, loadStoredSession, storeSessionTokens } from '../utils/api.js';
+
+const storedSession = loadStoredSession();
 
 export const useAppStore = create((set) => ({
   activeModuleId: 'dashboard',
-  authToken: typeof window !== 'undefined' ? window.localStorage.getItem('refatos-token') || '' : '',
+  accessToken: storedSession.accessToken,
+  refreshToken: storedSession.refreshToken,
   currentUser: null,
   setActiveModuleId: (activeModuleId) => set({ activeModuleId }),
-  setSession: ({ token, user }) => {
-    if (typeof window !== 'undefined') {
-      if (token) window.localStorage.setItem('refatos-token', token);
-      else window.localStorage.removeItem('refatos-token');
+  setSession: ({ accessToken, refreshToken, user }) => {
+    if (!accessToken && !refreshToken) {
+      clearStoredSession();
+    } else {
+      storeSessionTokens({ accessToken: accessToken || '', refreshToken: refreshToken || '' });
     }
-    set({ authToken: token || '', currentUser: user || null });
+
+    set({
+      accessToken: accessToken || '',
+      refreshToken: refreshToken || '',
+      currentUser: user || null
+    });
   }
 }));

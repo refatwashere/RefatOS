@@ -3,6 +3,7 @@ import { buildManifest } from '@refatos/shared';
 import { Packer, Document, Paragraph, TextRun, HeadingLevel, AlignmentType, Table, TableCell, TableRow, WidthType } from 'docx';
 import PDFDocument from 'pdfkit';
 import { ensureEnum, ensureObject, ensurePositiveInteger, ensureStringArray, ensureTrimmedString, optionalTrimmedString } from '../../core/validation.js';
+import { requireRole } from '../../middleware/requireRole.js';
 
 const manifest = buildManifest({
   id: 'worksheet-designer',
@@ -11,15 +12,18 @@ const manifest = buildManifest({
   routesBasePath: '/api/modules/worksheet-designer'
 });
 
+const questionTypes = ['mcq', 'short', 'structured', 'diagram'];
+
 function buildQuestions(item) {
   if (Array.isArray(item.questionItems) && item.questionItems.length) return item.questionItems;
   return Array.from({ length: Number(item.questionCount || 0) }, (_, index) => ({
     number: index + 1,
-    type: index % 3 === 2 ? 'diagram-structured' : 'structured',
+    type: index % 2 === 0 ? 'structured' : 'short',
     prompt: `Question ${index + 1} on ${item.topic}`,
     marks: Math.max(1, Math.round(Number(item.marks || 0) / Math.max(1, Number(item.questionCount || 1)))),
-    lines: index % 3 === 2 ? 3 : 5,
-    diagramSpace: index % 3 === 2
+    lines: 4,
+    diagramSpace: false,
+    parts: []
   }));
 }
 
@@ -27,7 +31,7 @@ function buildExportSpec(item) {
   const questions = buildQuestions(item);
   return {
     worksheetId: item.id,
-    exportVersion: '0.3.0',
+    exportVersion: '0.4.0',
     supportedTargets: ['docx', 'pdf', 'print-html'],
     school: 'ST. MARY’S INTERNATIONAL SCHOOL',
     document: {
@@ -42,15 +46,18 @@ function buildExportSpec(item) {
     },
     layout: {
       answerStyle: 'O-Level dotted lines',
+      sectionHeaders: true,
+      marksAlignment: 'right',
       diagramSpace: true,
-      pageHeader: true,
-      margins: 'normal'
+      pageHeader: true
     },
     placeholders: questions.map((question) => ({
       key: `Q${question.number}`,
       type: question.type,
       marks: question.marks,
       prompt: question.prompt,
+      options: question.options || [],
+      parts: question.parts || [],
       diagramSpace: Boolean(question.diagramSpace),
       lines: Number(question.lines || 0)
     }))
@@ -61,18 +68,40 @@ function repeatLines(lines = 4) {
   return Array.from({ length: Number(lines) }, () => '<div class="answer-line"></div>').join('');
 }
 
-function buildPrintableHtml(item) {
-  const questions = buildQuestions(item).map((question) => `
+function buildQuestionHtml(question) {
+  const parts = (question.parts || []).map((part) => `
+    <div class="question-part">
+      <div class="question-part-head">
+        <strong>(${part.label})</strong>
+        <span>${part.marks} marks</span>
+      </div>
+      <p class="prompt-line">${part.prompt}</p>
+      <div class="answer-lines">${repeatLines(part.lines ?? 2)}</div>
+    </div>
+  `).join('');
+
+  const mcqOptions = question.type === 'mcq'
+    ? `<ol class="mcq-list">${(question.options || []).map((option) => `<li>${option}</li>`).join('')}</ol>`
+    : '';
+
+  const answerBlock = question.parts?.length ? parts : `<div class="answer-lines">${repeatLines(question.lines || 4)}</div>`;
+
+  return `
     <section class="question-block">
       <div class="question-head">
         <strong>Question ${question.number}</strong>
         <span>${question.marks} marks</span>
       </div>
       <p class="prompt-line">${question.prompt}</p>
-      <div class="answer-lines">${repeatLines(question.lines || 4)}</div>
+      ${mcqOptions}
+      ${answerBlock}
       ${question.diagramSpace ? '<div class="diagram-box">Diagram / graph space</div>' : ''}
     </section>
-  `).join('');
+  `;
+}
+
+function buildPrintableHtml(item) {
+  const questions = buildQuestions(item).map((question) => buildQuestionHtml(question)).join('');
 
   return `<!DOCTYPE html>
   <html>
@@ -80,15 +109,16 @@ function buildPrintableHtml(item) {
       <meta charset="utf-8" />
       <title>${item.title}</title>
       <style>
-        body { font-family: Arial, sans-serif; color: #111; margin: 32px; }
+        body { font-family: Georgia, serif; color: #111; margin: 32px; }
         .header { text-align: center; margin-bottom: 24px; }
         .meta { display: flex; justify-content: space-between; gap: 12px; margin: 18px 0; }
         .meta-box { border: 1px solid #777; padding: 8px 12px; flex: 1; }
         .question-block { border: 1px solid #bbb; padding: 14px; margin-bottom: 18px; page-break-inside: avoid; }
-        .question-head { display: flex; justify-content: space-between; margin-bottom: 8px; }
+        .question-head, .question-part-head { display: flex; justify-content: space-between; margin-bottom: 8px; }
         .answer-line { border-bottom: 1px dotted #777; height: 24px; }
         .diagram-box { margin-top: 14px; height: 110px; border: 1px dashed #999; display: flex; align-items: center; justify-content: center; color: #666; }
         .instructions { margin-top: 10px; }
+        .question-part { margin-top: 12px; }
       </style>
     </head>
     <body>
@@ -112,6 +142,19 @@ function dottedLineParagraph() {
   return new Paragraph({ text: '............................................................................................................................' });
 }
 
+function sanitizeQuestionParts(parts = [], labelPrefix) {
+  if (!Array.isArray(parts)) return [];
+  return parts.map((part, index) => {
+    const body = ensureObject(part, `${labelPrefix} part ${index + 1} must be an object.`);
+    return {
+      label: ensureTrimmedString(body.label ?? String.fromCharCode(97 + index), `${labelPrefix} part label`, { maxLength: 10 }),
+      prompt: ensureTrimmedString(body.prompt ?? `Part ${index + 1}`, `${labelPrefix} part prompt`, { maxLength: 1000 }),
+      marks: ensurePositiveInteger(body.marks ?? 1, `${labelPrefix} part marks`, { min: 1, max: 100 }),
+      lines: ensurePositiveInteger(body.lines ?? 2, `${labelPrefix} part lines`, { min: 0, max: 20 })
+    };
+  });
+}
+
 function sanitizeQuestionItems(value, fallbackQuestionCount, fallbackMarks) {
   if (!Array.isArray(value) || value.length === 0) {
     return [];
@@ -119,13 +162,16 @@ function sanitizeQuestionItems(value, fallbackQuestionCount, fallbackMarks) {
 
   return value.map((question, index) => {
     const body = ensureObject(question, `Question ${index + 1} must be an object.`);
+    const type = ensureEnum(body.type ?? 'structured', questionTypes, `Question ${index + 1} type`);
     return {
       number: ensurePositiveInteger(body.number ?? index + 1, `Question ${index + 1} number`, { min: 1, max: 99 }),
-      type: ensureTrimmedString(body.type ?? 'structured', `Question ${index + 1} type`, { maxLength: 60 }),
+      type,
       prompt: ensureTrimmedString(body.prompt, `Question ${index + 1} prompt`, { maxLength: 1000 }),
       marks: ensurePositiveInteger(body.marks ?? Math.max(1, Math.round(fallbackMarks / fallbackQuestionCount)), `Question ${index + 1} marks`, { min: 1, max: 100 }),
       lines: ensurePositiveInteger(body.lines ?? 4, `Question ${index + 1} lines`, { min: 0, max: 20 }),
-      diagramSpace: Boolean(body.diagramSpace)
+      diagramSpace: Boolean(body.diagramSpace),
+      options: type === 'mcq' ? ensureStringArray(body.options, `Question ${index + 1} options`) : [],
+      parts: type === 'structured' ? sanitizeQuestionParts(body.parts, `Question ${index + 1}`) : []
     };
   });
 }
@@ -161,11 +207,13 @@ async function createDocxBuffer(item) {
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
           rows: [
-            new TableRow({ children: [
-              new TableCell({ children: [new Paragraph(`Total Marks: ${item.marks}`)] }),
-              new TableCell({ children: [new Paragraph(`Duration: ${item.duration}`)] }),
-              new TableCell({ children: [new Paragraph(`Questions: ${questions.length}`)] })
-            ]})
+            new TableRow({
+              children: [
+                new TableCell({ children: [new Paragraph(`Total Marks: ${item.marks}`)] }),
+                new TableCell({ children: [new Paragraph(`Duration: ${item.duration}`)] }),
+                new TableCell({ children: [new Paragraph(`Questions: ${questions.length}`)] })
+              ]
+            })
           ]
         }),
         new Paragraph({ children: [new TextRun({ text: `Instructions: ${item.instructions}`, bold: true })] }),
@@ -174,13 +222,28 @@ async function createDocxBuffer(item) {
             new Paragraph({ children: [new TextRun({ text: `Question ${question.number}`, bold: true }), new TextRun({ text: ` (${question.marks} marks)` })] }),
             new Paragraph(question.prompt)
           ];
-          for (let i = 0; i < Number(question.lines || 4); i += 1) children.push(dottedLineParagraph());
+
+          if (question.type === 'mcq') {
+            for (const option of question.options || []) {
+              children.push(new Paragraph(`- ${option}`));
+            }
+          }
+
+          if (question.parts?.length) {
+            for (const part of question.parts) {
+              children.push(new Paragraph({ children: [new TextRun({ text: `(${part.label}) `, bold: true }), new TextRun(`${part.prompt} (${part.marks} marks)`) ] }));
+              for (let i = 0; i < Number(part.lines || 2); i += 1) children.push(dottedLineParagraph());
+            }
+          } else {
+            for (let i = 0; i < Number(question.lines || 4); i += 1) children.push(dottedLineParagraph());
+          }
+
           if (question.diagramSpace) {
             children.push(new Paragraph('Diagram / graph space:'));
-            children.push(new Paragraph(''));
             children.push(new Paragraph('______________________________________________'));
             children.push(new Paragraph('______________________________________________'));
           }
+
           return children;
         })
       ]
@@ -203,15 +266,37 @@ function writePdf(res, item) {
   doc.moveDown(0.5);
   doc.text(`Instructions: ${item.instructions}`);
   doc.moveDown();
+
   for (const question of buildQuestions(item)) {
-    doc.fontSize(12).text(`Question ${question.number} (${question.marks} marks)`, { underline: false });
+    doc.fontSize(12).text(`Question ${question.number} (${question.marks} marks)`);
     doc.fontSize(11).text(question.prompt);
-    for (let i = 0; i < Number(question.lines || 4); i += 1) {
-      doc.moveDown(0.8);
-      const y = doc.y;
-      doc.moveTo(40, y).lineTo(550, y).dash(1, { space: 2 }).stroke();
-      doc.undash();
+
+    if (question.type === 'mcq') {
+      for (const option of question.options || []) {
+        doc.text(`- ${option}`);
+      }
     }
+
+    if (question.parts?.length) {
+      for (const part of question.parts) {
+        doc.moveDown(0.4);
+        doc.text(`(${part.label}) ${part.prompt} (${part.marks} marks)`);
+        for (let i = 0; i < Number(part.lines || 2); i += 1) {
+          doc.moveDown(0.8);
+          const y = doc.y;
+          doc.moveTo(40, y).lineTo(550, y).dash(1, { space: 2 }).stroke();
+          doc.undash();
+        }
+      }
+    } else {
+      for (let i = 0; i < Number(question.lines || 4); i += 1) {
+        doc.moveDown(0.8);
+        const y = doc.y;
+        doc.moveTo(40, y).lineTo(550, y).dash(1, { space: 2 }).stroke();
+        doc.undash();
+      }
+    }
+
     if (question.diagramSpace) {
       doc.moveDown(0.6);
       const startY = doc.y;
@@ -220,8 +305,10 @@ function writePdf(res, item) {
       doc.text('Diagram / graph space', 220, startY + 35);
       doc.y = startY + 100;
     }
+
     doc.moveDown();
   }
+
   doc.end();
 }
 
@@ -229,28 +316,29 @@ export const moduleDefinition = {
   manifest,
   register({ app, eventBus, dataStore }) {
     const router = express.Router();
+    router.use(requireRole('teacher', 'admin'));
 
     router.get('/', (req, res) => {
-      res.json({ items: dataStore.list('worksheetDrafts') });
+      res.sendOk({ items: dataStore.list('worksheetDrafts') });
     });
 
     router.post('/', express.json(), (req, res) => {
       const item = dataStore.create('worksheetDrafts', sanitizeWorksheetPayload(req.body));
       eventBus.emitEvent('worksheet.draft.created', { moduleId: manifest.id, item });
-      res.status(201).json(item);
+      res.sendOk(item, 201);
     });
 
     router.put('/:id', express.json(), (req, res) => {
       const item = dataStore.update('worksheetDrafts', req.params.id, sanitizeWorksheetPayload(req.body));
-      if (!item) return res.status(404).json({ message: 'Worksheet draft not found.' });
+      if (!item) return res.sendError(404, 'Worksheet draft not found.', 'WORKSHEET_NOT_FOUND');
       eventBus.emitEvent('worksheet.draft.updated', { moduleId: manifest.id, item });
-      return res.json(item);
+      return res.sendOk(item);
     });
 
     router.get('/:id/export/spec', (req, res) => {
       const item = dataStore.get('worksheetDrafts', req.params.id);
-      if (!item) return res.status(404).json({ message: 'Worksheet draft not found.' });
-      return res.json(buildExportSpec(item));
+      if (!item) return res.sendError(404, 'Worksheet draft not found.', 'WORKSHEET_NOT_FOUND');
+      return res.sendOk(buildExportSpec(item));
     });
 
     router.get('/:id/export/preview', (req, res) => {
@@ -263,7 +351,7 @@ export const moduleDefinition = {
     router.get('/:id/export/docx', async (req, res, next) => {
       try {
         const item = dataStore.get('worksheetDrafts', req.params.id);
-        if (!item) return res.status(404).json({ message: 'Worksheet draft not found.' });
+        if (!item) return res.sendError(404, 'Worksheet draft not found.', 'WORKSHEET_NOT_FOUND');
         const buffer = await createDocxBuffer(item);
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
         res.setHeader('Content-Disposition', `attachment; filename="${item.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'worksheet'}.docx"`);
@@ -276,7 +364,7 @@ export const moduleDefinition = {
     router.get('/:id/export/pdf', (req, res, next) => {
       try {
         const item = dataStore.get('worksheetDrafts', req.params.id);
-        if (!item) return res.status(404).json({ message: 'Worksheet draft not found.' });
+        if (!item) return res.sendError(404, 'Worksheet draft not found.', 'WORKSHEET_NOT_FOUND');
         return writePdf(res, item);
       } catch (error) {
         return next(error);
@@ -285,9 +373,9 @@ export const moduleDefinition = {
 
     router.delete('/:id', (req, res) => {
       const item = dataStore.remove('worksheetDrafts', req.params.id);
-      if (!item) return res.status(404).json({ message: 'Worksheet draft not found.' });
+      if (!item) return res.sendError(404, 'Worksheet draft not found.', 'WORKSHEET_NOT_FOUND');
       eventBus.emitEvent('worksheet.draft.deleted', { moduleId: manifest.id, item });
-      return res.json({ success: true, item });
+      return res.sendOk({ success: true, item });
     });
 
     app.use(manifest.routesBasePath, router);

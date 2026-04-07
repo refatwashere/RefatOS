@@ -1,6 +1,13 @@
 import StatCard from '../../components/StatCard.jsx';
 
-export default function DashboardPanel({ summary, reminders, schedule, lessons, worksheets, templates, onOpenModule }) {
+function formatScheduleLabel(item) {
+  const start = item.startsAt ? new Date(item.startsAt) : null;
+  return start
+    ? `${start.toLocaleDateString()} | ${start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+    : `${item.day} | ${item.startTime}-${item.endTime}`;
+}
+
+export default function DashboardPanel({ summary, reminders, schedule, lessons, worksheets, templates, notifications, onOpenModule }) {
   return (
     <section className="panel-stack">
       <section className="stats-grid">
@@ -10,6 +17,7 @@ export default function DashboardPanel({ summary, reminders, schedule, lessons, 
         <StatCard label="Worksheet drafts" value={summary.worksheetCount} hint="Export-ready papers" />
         <StatCard label="Templates" value={summary.templateCount} hint="Saved repeat patterns" />
         <StatCard label="Resources" value={summary.resourceCount || 0} hint="Vault attachments" />
+        <StatCard label="Unread alerts" value={summary.unreadNotificationCount || 0} hint="Notification center" />
       </section>
 
       <div className="card split-card align-center">
@@ -48,8 +56,8 @@ export default function DashboardPanel({ summary, reminders, schedule, lessons, 
           </div>
           {schedule.slice(0, 4).map((item) => (
             <div key={item.id} className="item-card compact">
-              <strong>{item.day} | {item.subject}</strong>
-              <p className="muted">{item.className} | {item.startTime}-{item.endTime}</p>
+              <strong>{item.subject}</strong>
+              <p className="muted">{item.className} | {formatScheduleLabel(item)}</p>
             </div>
           ))}
         </div>
@@ -84,6 +92,20 @@ export default function DashboardPanel({ summary, reminders, schedule, lessons, 
             </div>
           ))}
           <p className="muted tiny-text">Templates available: {templates.length}</p>
+        </div>
+        <div className="card list-card">
+          <div className="section-header">
+            <div>
+              <p className="eyebrow">Alerts</p>
+              <h3>Recent notifications</h3>
+            </div>
+          </div>
+          {notifications.slice(0, 3).map((item) => (
+            <div key={item.id} className="item-card compact">
+              <strong>{item.title}</strong>
+              <p className="muted">{item.message}</p>
+            </div>
+          ))}
         </div>
       </div>
     </section>

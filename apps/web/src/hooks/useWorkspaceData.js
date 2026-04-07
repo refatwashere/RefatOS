@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { deleteJson, fetchJson, postForm, postJson, putJson } from '../utils/api.js';
+import { clearStoredSession, deleteJson, fetchJson, postForm, postJson, putJson } from '../utils/api.js';
 import { useAppStore } from '../store/useAppStore.js';
 
 const emptyData = {
@@ -19,16 +19,26 @@ const moduleEndpoints = {
 };
 
 export function useWorkspaceData() {
-  const { authToken, setSession, setActiveModuleId } = useAppStore();
+  const { accessToken, setSession, setActiveModuleId } = useAppStore();
   const [serverModules, setServerModules] = useState([]);
   const [moduleData, setModuleData] = useState(emptyData);
   const [templates, setTemplates] = useState([]);
+  const [notifications, setNotifications] = useState([]);
   const [error, setError] = useState('');
   const [flash, setFlash] = useState('');
-  const [loading, setLoading] = useState(Boolean(authToken));
+  const [loading, setLoading] = useState(Boolean(accessToken));
+
+  function normalizeSessionResponse(response) {
+    if (!response) return { accessToken: '', refreshToken: '', user: null };
+    return {
+      accessToken: response.accessToken || response.token || '',
+      refreshToken: response.refreshToken || '',
+      user: response.user || null
+    };
+  }
 
   async function loadData() {
-    if (!authToken) {
+    if (!accessToken) {
       setLoading(false);
       return;
     }
@@ -37,7 +47,7 @@ export function useWorkspaceData() {
     setError('');
 
     try {
-      const [modules, schedule, reminders, lessons, worksheets, resources, templateItems, me] = await Promise.all([
+      const [modules, schedule, reminders, lessons, worksheets, resources, templateItems, me, notificationItems] = await Promise.all([
         fetchJson('/modules'),
         fetchJson('/modules/schedule-organizer'),
         fetchJson('/modules/reminder-center'),
@@ -45,24 +55,27 @@ export function useWorkspaceData() {
         fetchJson('/modules/worksheet-designer'),
         fetchJson('/modules/resource-vault'),
         fetchJson('/templates'),
-        fetchJson('/auth/me')
+        fetchJson('/auth/me'),
+        fetchJson('/notifications').catch(() => ({ items: [] }))
       ]);
 
-      setServerModules(modules.items);
+      setServerModules(modules.items || []);
       setModuleData({
-        'schedule-organizer': schedule.items,
-        'reminder-center': reminders.items,
-        'lesson-planner': lessons.items,
-        'worksheet-designer': worksheets.items,
-        'resource-vault': resources.items
+        'schedule-organizer': schedule.items || [],
+        'reminder-center': reminders.items || [],
+        'lesson-planner': lessons.items || [],
+        'worksheet-designer': worksheets.items || [],
+        'resource-vault': resources.items || []
       });
-      setTemplates(templateItems.items);
-      setSession({ token: authToken, user: me.user });
+      setTemplates(templateItems.items || []);
+      setNotifications(notificationItems.items || []);
+      setSession({ accessToken, refreshToken: useAppStore.getState().refreshToken, user: me.user });
     } catch (loadError) {
       const message = loadError.message || 'Could not load RefatOS data.';
       setError(message);
-      if (message.toLowerCase().includes('auth')) {
-        setSession({ token: '', user: null });
+      if (message.toLowerCase().includes('auth') || message.toLowerCase().includes('session')) {
+        clearStoredSession();
+        setSession({ accessToken: '', refreshToken: '', user: null });
       }
     } finally {
       setLoading(false);
@@ -70,15 +83,16 @@ export function useWorkspaceData() {
   }
 
   useEffect(() => {
-    if (authToken) {
+    if (accessToken) {
       loadData();
     } else {
       setServerModules([]);
       setModuleData(emptyData);
       setTemplates([]);
+      setNotifications([]);
       setLoading(false);
     }
-  }, [authToken]);
+  }, [accessToken]);
 
   useEffect(() => {
     if (!flash) return undefined;
@@ -92,8 +106,9 @@ export function useWorkspaceData() {
     lessonCount: moduleData['lesson-planner'].length,
     worksheetCount: moduleData['worksheet-designer'].length,
     resourceCount: moduleData['resource-vault'].length,
-    templateCount: templates.length
-  }), [moduleData, templates]);
+    templateCount: templates.length,
+    unreadNotificationCount: notifications.filter((item) => item.status !== 'read').length
+  }), [moduleData, notifications, templates]);
 
   async function runAction(action, successMessage) {
     try {
@@ -111,6 +126,7 @@ export function useWorkspaceData() {
     serverModules,
     moduleData,
     templates,
+    notifications,
     error,
     flash,
     loading,
@@ -119,11 +135,22 @@ export function useWorkspaceData() {
     async login(email, password) {
       try {
         const response = await postJson('/auth/login', { email, password });
-        setSession(response);
-        setFlash(`Welcome back, ${response.user.name}.`);
+        const session = normalizeSessionResponse(response);
+        setSession(session);
+        setFlash(`Welcome back, ${session.user?.name || 'Teacher'}.`);
         setError('');
       } catch (loginError) {
         setError(loginError.message || 'Login failed.');
+      }
+    },
+    async logout() {
+      try {
+        await postJson('/auth/logout', {});
+      } catch {
+        // If the token is already stale, clearing local state is still the right outcome.
+      } finally {
+        clearStoredSession();
+        setSession({ accessToken: '', refreshToken: '', user: null });
       }
     },
     createItem(moduleId, payload) {
@@ -155,6 +182,9 @@ export function useWorkspaceData() {
     },
     uploadResource(formData) {
       return runAction(() => postForm('/modules/resource-vault/upload', formData), 'Resource uploaded.');
+    },
+    markNotificationRead(id) {
+      return runAction(() => postJson(`/notifications/${id}/read`, {}), 'Notification marked as read.');
     }
   };
 }

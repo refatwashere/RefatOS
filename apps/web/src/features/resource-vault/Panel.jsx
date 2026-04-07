@@ -4,8 +4,27 @@ import { getUploadUrl } from '../../utils/api.js';
 const initialForm = {
   title: '',
   tags: '',
-  moduleLinks: ''
+  moduleLinks: '',
+  linkedToText: ''
 };
+
+function stringifyLinkedTo(linkedTo = []) {
+  return linkedTo.map((item) => `${item.type}:${item.id}`).join(', ');
+}
+
+function parseLinkedTo(text) {
+  if (!text.trim()) return [];
+
+  return text
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => {
+      const [type, id] = item.split(':');
+      return { type: (type || '').trim(), id: (id || '').trim() };
+    })
+    .filter((item) => item.type && item.id);
+}
 
 export default function ResourceVaultPanel({ data, onUpdate, onDelete, onUpload }) {
   const [form, setForm] = useState(initialForm);
@@ -17,8 +36,10 @@ export default function ResourceVaultPanel({ data, onUpdate, onDelete, onUpload 
     const haystack = [
       item.title,
       item.originalName,
+      item.previewKind,
       ...(item.tags || []),
-      ...(item.moduleLinks || [])
+      ...(item.moduleLinks || []),
+      ...(item.linkedTo || []).map((link) => `${link.type} ${link.id}`)
     ].join(' ').toLowerCase();
 
     return haystack.includes(search.toLowerCase());
@@ -39,6 +60,7 @@ export default function ResourceVaultPanel({ data, onUpdate, onDelete, onUpload 
     uploadData.set('title', form.title);
     uploadData.set('tags', form.tags);
     uploadData.set('moduleLinks', form.moduleLinks);
+    uploadData.set('linkedTo', JSON.stringify(parseLinkedTo(form.linkedToText)));
     onUpload(uploadData);
     resetForm();
   }
@@ -48,7 +70,8 @@ export default function ResourceVaultPanel({ data, onUpdate, onDelete, onUpload 
     setForm({
       title: item.title || '',
       tags: (item.tags || []).join(', '),
-      moduleLinks: (item.moduleLinks || []).join(', ')
+      moduleLinks: (item.moduleLinks || []).join(', '),
+      linkedToText: stringifyLinkedTo(item.linkedTo || [])
     });
     setSelectedFile(null);
   }
@@ -60,7 +83,8 @@ export default function ResourceVaultPanel({ data, onUpdate, onDelete, onUpload 
     onUpdate(editingId, {
       title: form.title,
       tags: form.tags,
-      moduleLinks: form.moduleLinks
+      moduleLinks: form.moduleLinks,
+      linkedTo: parseLinkedTo(form.linkedToText)
     });
     resetForm();
   }
@@ -70,7 +94,7 @@ export default function ResourceVaultPanel({ data, onUpdate, onDelete, onUpload 
       <div className="card split-card">
         <div>
           <h2>Resource Vault</h2>
-          <p className="muted">Keep lesson files, notes, and reusable attachments in one searchable shelf.</p>
+          <p className="muted">Resources now track where they belong, not just which module vaguely waved at them. Attach files to lesson steps, worksheet questions, and previews without losing the plot.</p>
         </div>
         <span className="badge">{data.length} resources</span>
       </div>
@@ -90,6 +114,14 @@ export default function ResourceVaultPanel({ data, onUpdate, onDelete, onUpload 
             <span>Module links</span>
             <input value={form.moduleLinks} onChange={(event) => setForm({ ...form, moduleLinks: event.target.value })} placeholder="lesson-planner, worksheet-designer" />
           </label>
+          <label className="full-span">
+            <span>Attachment targets</span>
+            <input
+              value={form.linkedToText}
+              onChange={(event) => setForm({ ...form, linkedToText: event.target.value })}
+              placeholder="lesson-step:step-1, worksheet-question:question-2"
+            />
+          </label>
           {!editingId && (
             <label className="full-span">
               <span>File</span>
@@ -105,7 +137,7 @@ export default function ResourceVaultPanel({ data, onUpdate, onDelete, onUpload 
 
       <div className="card">
         <div className="toolbar-row">
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, file name, tags, module links..." />
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, file name, tags, links, or preview kind..." />
         </div>
       </div>
 
@@ -115,7 +147,7 @@ export default function ResourceVaultPanel({ data, onUpdate, onDelete, onUpload 
             <div className="item-card-header">
               <div>
                 <strong>{item.title}</strong>
-                <p className="muted">{item.originalName} | {item.mimeType}</p>
+                <p className="muted">{item.originalName} | {item.mimeType} | {item.previewKind}</p>
               </div>
               <div className="inline-actions">
                 {item.path && (
@@ -129,6 +161,8 @@ export default function ResourceVaultPanel({ data, onUpdate, onDelete, onUpload 
             </div>
             <p><strong>Tags:</strong> {(item.tags || []).join(', ') || 'None'}</p>
             <p><strong>Linked modules:</strong> {(item.moduleLinks || []).join(', ') || 'None'}</p>
+            <p><strong>Attached to:</strong> {item.linkedTo?.length ? stringifyLinkedTo(item.linkedTo) : 'None yet'}</p>
+            <p><strong>Size:</strong> {item.sizeBytes ? `${Math.max(1, Math.round(item.sizeBytes / 1024))} KB` : 'Unknown'}</p>
           </div>
         ))}
         {!filteredData.length && <p className="muted">No resources match that search.</p>}

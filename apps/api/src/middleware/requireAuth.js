@@ -1,14 +1,22 @@
-import { verifyToken } from '../core/auth.js';
+import { verifyAccessToken } from '../core/auth.js';
 
-export function requireAuth(req, res, next) {
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-  const session = verifyToken(token);
+export function createRequireAuth(dataStore) {
+  return function requireAuth(req, res, next) {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    const session = verifyAccessToken(token);
 
-  if (!session) {
-    return res.status(401).json({ message: 'Authentication required.' });
-  }
+    if (!session) {
+      return res.sendError(401, 'Authentication required.', 'AUTH_REQUIRED');
+    }
 
-  req.user = session;
-  return next();
+    const persistedSession = dataStore.get('sessions', session.sessionId);
+    if (!persistedSession || persistedSession.revokedAt || new Date(persistedSession.expiresAt).getTime() <= Date.now()) {
+      return res.sendError(401, 'Session expired. Please sign in again.', 'SESSION_EXPIRED');
+    }
+
+    req.user = session;
+    req.session = persistedSession;
+    return next();
+  };
 }

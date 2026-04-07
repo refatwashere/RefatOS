@@ -41,7 +41,7 @@ export const starterModules = [
 
 export function buildManifest(moduleConfig) {
   return {
-    version: '0.3.0',
+    version: '0.4.0',
     enabled: true,
     capabilities: ['create', 'read', 'update', 'delete'],
     ...moduleConfig

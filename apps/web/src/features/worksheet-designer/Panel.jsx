@@ -9,7 +9,9 @@ function buildQuestion(number, marks = 3, topic = '') {
     prompt: topic ? `Question ${number} on ${topic}` : '',
     marks,
     lines: 4,
-    diagramSpace: false
+    diagramSpace: false,
+    options: [],
+    parts: []
   };
 }
 
@@ -23,7 +25,9 @@ function syncQuestionItems(questionCount, marks, topic, currentItems = []) {
         ...currentItem,
         number: index + 1,
         marks: Number(currentItem.marks || defaultMarks),
-        lines: Number(currentItem.lines ?? 4)
+        lines: Number(currentItem.lines ?? 4),
+        options: Array.isArray(currentItem.options) ? currentItem.options : [],
+        parts: Array.isArray(currentItem.parts) ? currentItem.parts : []
       };
     }
     return buildQuestion(index + 1, defaultMarks, topic);
@@ -53,7 +57,16 @@ function normalize(payload) {
     number: index + 1,
     marks: Number(question.marks),
     lines: Number(question.lines),
-    diagramSpace: Boolean(question.diagramSpace)
+    diagramSpace: Boolean(question.diagramSpace),
+    options: Array.isArray(question.options) ? question.options.filter(Boolean) : [],
+    parts: Array.isArray(question.parts)
+      ? question.parts.map((part, partIndex) => ({
+        label: part.label || String.fromCharCode(97 + partIndex),
+        prompt: part.prompt || '',
+        marks: Number(part.marks || 1),
+        lines: Number(part.lines ?? 2)
+      }))
+      : []
   }));
 
   return {
@@ -120,19 +133,36 @@ export default function WorksheetDesignerPanel({
     }));
   }
 
+  function updateQuestionPart(questionIndex, partIndex, updates) {
+    const question = form.questionItems[questionIndex];
+    const nextParts = question.parts.map((part, index) => index === partIndex ? { ...part, ...updates } : part);
+    updateQuestionItem(questionIndex, { parts: nextParts });
+  }
+
+  function addStructuredPart(questionIndex) {
+    const question = form.questionItems[questionIndex];
+    updateQuestionItem(questionIndex, {
+      parts: [...(question.parts || []), { label: String.fromCharCode(97 + (question.parts?.length || 0)), prompt: '', marks: 1, lines: 2 }]
+    });
+  }
+
   function autoFillQuestions() {
     setForm((currentForm) => ({
       ...currentForm,
       questionItems: syncQuestionItems(currentForm.questionCount, currentForm.marks, currentForm.topic, []).map((item, index) => ({
         ...item,
-        type: index % 3 === 2 ? 'diagram' : 'structured',
+        type: index % 4 === 0 ? 'mcq' : index % 4 === 1 ? 'short' : index % 4 === 2 ? 'structured' : 'diagram',
         prompt: currentForm.topic
-          ? index % 3 === 2
-            ? `Draw, label, or interpret a diagram for ${currentForm.topic}.`
-            : `Answer question ${index + 1} about ${currentForm.topic}.`
+          ? index % 4 === 0
+            ? `Choose the correct statement about ${currentForm.topic}.`
+            : index % 4 === 3
+              ? `Draw, label, or interpret a diagram for ${currentForm.topic}.`
+              : `Answer question ${index + 1} about ${currentForm.topic}.`
           : item.prompt,
-        diagramSpace: index % 3 === 2,
-        lines: index % 3 === 2 ? 2 : 5
+        options: index % 4 === 0 ? ['Option A', 'Option B', 'Option C', 'Option D'] : [],
+        parts: index % 4 === 2 ? [{ label: 'a', prompt: 'State the key idea.', marks: 2, lines: 2 }, { label: 'b', prompt: 'Explain with one example.', marks: 3, lines: 2 }] : [],
+        diagramSpace: index % 4 === 3,
+        lines: index % 4 === 3 ? 1 : 4
       }))
     }));
   }
@@ -194,7 +224,7 @@ export default function WorksheetDesignerPanel({
       <div className="card split-card">
         <div>
           <h2>Worksheet Designer</h2>
-          <p className="muted">The export engine is live now - preview, DOCX, and PDF are all wired in, and you can shape each question before export.</p>
+          <p className="muted">The engine now understands MCQ, short, structured, and diagram questions. That means the editor finally matches the actual papers you want to produce instead of pretending every question is the same species.</p>
         </div>
         <span className="badge">{data.length} drafts</span>
       </div>
@@ -279,7 +309,7 @@ export default function WorksheetDesignerPanel({
             <div className="section-header">
               <div>
                 <p className="eyebrow">Question editor</p>
-                <h3>Shape the actual paper before export</h3>
+                <h3>Build the paper structure before export</h3>
               </div>
               <div className="inline-actions">
                 <button className="ghost-button" type="button" onClick={autoFillQuestions}>Auto-fill prompts</button>
@@ -298,12 +328,11 @@ export default function WorksheetDesignerPanel({
                   </div>
                   <label>
                     <span>Type</span>
-                    <select value={question.type} onChange={(event) => updateQuestionItem(index, { type: event.target.value })}>
+                    <select value={question.type} onChange={(event) => updateQuestionItem(index, { type: event.target.value, options: [], parts: [] })}>
                       <option value="structured">Structured</option>
-                      <option value="short-answer">Short answer</option>
+                      <option value="short">Short answer</option>
                       <option value="diagram">Diagram</option>
                       <option value="mcq">MCQ</option>
-                      <option value="investigation">Investigation</option>
                     </select>
                   </label>
                   <label className="full-span">
@@ -313,33 +342,57 @@ export default function WorksheetDesignerPanel({
                   <div className="question-card-meta">
                     <label>
                       <span>Marks</span>
-                      <input
-                        type="number"
-                        min="1"
-                        max="100"
-                        value={question.marks}
-                        onChange={(event) => updateQuestionItem(index, { marks: Number(event.target.value) })}
-                      />
+                      <input type="number" min="1" max="100" value={question.marks} onChange={(event) => updateQuestionItem(index, { marks: Number(event.target.value) })} />
                     </label>
                     <label>
                       <span>Answer lines</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="20"
-                        value={question.lines}
-                        onChange={(event) => updateQuestionItem(index, { lines: Number(event.target.value) })}
-                      />
+                      <input type="number" min="0" max="20" value={question.lines} onChange={(event) => updateQuestionItem(index, { lines: Number(event.target.value) })} />
                     </label>
                     <label className="question-toggle">
-                      <input
-                        type="checkbox"
-                        checked={question.diagramSpace}
-                        onChange={(event) => updateQuestionItem(index, { diagramSpace: event.target.checked })}
-                      />
+                      <input type="checkbox" checked={question.diagramSpace} onChange={(event) => updateQuestionItem(index, { diagramSpace: event.target.checked })} />
                       <span>Include diagram space</span>
                     </label>
                   </div>
+
+                  {question.type === 'mcq' && (
+                    <label className="full-span">
+                      <span>Options</span>
+                      <textarea
+                        value={(question.options || []).join('\n')}
+                        onChange={(event) => updateQuestionItem(index, { options: event.target.value.split('\n').map((item) => item.trim()).filter(Boolean) })}
+                        placeholder={'Option A\nOption B\nOption C\nOption D'}
+                      />
+                    </label>
+                  )}
+
+                  {question.type === 'structured' && (
+                    <div className="structured-parts">
+                      <div className="split-card align-center">
+                        <strong>Structured parts</strong>
+                        <button className="ghost-button" type="button" onClick={() => addStructuredPart(index)}>Add part</button>
+                      </div>
+                      {(question.parts || []).map((part, partIndex) => (
+                        <div key={`${question.number}-part-${partIndex}`} className="structured-part-card">
+                          <label>
+                            <span>Label</span>
+                            <input value={part.label} onChange={(event) => updateQuestionPart(index, partIndex, { label: event.target.value })} />
+                          </label>
+                          <label>
+                            <span>Marks</span>
+                            <input type="number" min="1" max="100" value={part.marks} onChange={(event) => updateQuestionPart(index, partIndex, { marks: Number(event.target.value) })} />
+                          </label>
+                          <label>
+                            <span>Lines</span>
+                            <input type="number" min="0" max="20" value={part.lines} onChange={(event) => updateQuestionPart(index, partIndex, { lines: Number(event.target.value) })} />
+                          </label>
+                          <label className="full-span">
+                            <span>Part prompt</span>
+                            <textarea value={part.prompt} onChange={(event) => updateQuestionPart(index, partIndex, { prompt: event.target.value })} />
+                          </label>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

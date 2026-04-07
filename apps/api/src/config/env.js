@@ -10,6 +10,7 @@ export function createEnv(overrides = {}) {
   const nodeEnv = overrides.nodeEnv ?? process.env.NODE_ENV ?? 'development';
   const port = Number(overrides.port ?? process.env.PORT ?? 4000);
   const authSecret = overrides.authSecret ?? process.env.AUTH_SECRET ?? 'refatos-dev-secret';
+  const refreshTokenSecret = overrides.refreshTokenSecret ?? process.env.REFRESH_TOKEN_SECRET ?? 'refatos-refresh-dev-secret';
   const demoPassword = overrides.demoPassword ?? process.env.DEMO_PASSWORD ?? 'refatos123';
   const corsOriginsInput = overrides.corsOrigins ?? process.env.CORS_ORIGINS ?? '';
   const sqlitePathInput = overrides.sqlitePath ?? process.env.SQLITE_PATH ?? process.env.DATABASE_URL ?? path.join(dataDir, 'refatos.sqlite');
@@ -17,13 +18,20 @@ export function createEnv(overrides = {}) {
   const uploadDirInput = overrides.uploadDir ?? process.env.UPLOAD_DIR ?? path.resolve(apiRootDir, 'uploads');
   const exportDirInput = overrides.exportDir ?? process.env.EXPORT_DIR ?? path.resolve(apiRootDir, 'exports');
   const legacyDataFileInput = overrides.legacyDataFile ?? process.env.LEGACY_STORE_PATH ?? path.join(dataDir, 'store.json');
+  const accessTokenTtlMinutes = Number(overrides.accessTokenTtlMinutes ?? process.env.ACCESS_TOKEN_TTL_MINUTES ?? 15);
+  const refreshTokenTtlDays = Number(overrides.refreshTokenTtlDays ?? process.env.REFRESH_TOKEN_TTL_DAYS ?? 7);
 
   return {
     appName: overrides.appName ?? 'RefatOS API',
+    apiVersion: overrides.apiVersion ?? '0.4.0',
     nodeEnv,
     port,
     authSecret,
+    refreshTokenSecret,
     demoPassword,
+    accessTokenTtlMinutes,
+    refreshTokenTtlDays,
+    dbDriver: overrides.dbDriver ?? process.env.DB_DRIVER ?? 'sqlite',
     corsOrigins: Array.isArray(corsOriginsInput)
       ? corsOriginsInput.filter(Boolean)
       : String(corsOriginsInput)

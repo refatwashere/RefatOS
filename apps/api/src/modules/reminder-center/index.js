@@ -1,6 +1,7 @@
 import express from 'express';
 import { buildManifest } from '@refatos/shared';
 import { ensureEnum, ensureIsoDate, ensureObject, ensurePositiveInteger, ensureTrimmedString, optionalTrimmedString } from '../../core/validation.js';
+import { requireRole } from '../../middleware/requireRole.js';
 
 const manifest = buildManifest({
   id: 'reminder-center',
@@ -51,6 +52,7 @@ export const moduleDefinition = {
   manifest,
   register({ app, eventBus, dataStore }) {
     const router = express.Router();
+    router.use(requireRole('teacher', 'admin'));
 
     eventBus.onEvent('lesson.plan.created', ({ item }) => {
       dataStore.create('reminders', {
@@ -66,36 +68,37 @@ export const moduleDefinition = {
     });
 
     router.get('/', (req, res) => {
-      res.json({ items: dataStore.list('reminders') });
+      res.sendOk({ items: dataStore.list('reminders') });
     });
 
     router.post('/', express.json(), (req, res) => {
       const payload = sanitizeReminderPayload({ recurrence: 'none', recurrenceInterval: 1, ...req.body });
       const item = dataStore.create('reminders', payload);
       eventBus.emitEvent('reminder.created', { moduleId: manifest.id, item });
-      res.status(201).json(item);
+      res.sendOk(item, 201);
     });
 
     router.put('/:id', express.json(), (req, res) => {
       const item = dataStore.update('reminders', req.params.id, sanitizeReminderPayload(req.body));
-      if (!item) return res.status(404).json({ message: 'Reminder not found.' });
+      if (!item) return res.sendError(404, 'Reminder not found.', 'REMINDER_NOT_FOUND');
       eventBus.emitEvent('reminder.updated', { moduleId: manifest.id, item });
-      return res.json(item);
+      return res.sendOk(item);
     });
 
     router.post('/:id/complete', (req, res) => {
       const current = dataStore.get('reminders', req.params.id);
-      if (!current) return res.status(404).json({ message: 'Reminder not found.' });
+      if (!current) return res.sendError(404, 'Reminder not found.', 'REMINDER_NOT_FOUND');
       const item = dataStore.update('reminders', req.params.id, { status: 'done' });
       const nextOccurrence = createNextOccurrence(dataStore, item);
-      return res.json({ item, nextOccurrence });
+      eventBus.emitEvent('reminder.completed', { moduleId: manifest.id, item, nextOccurrence });
+      return res.sendOk({ item, nextOccurrence });
     });
 
     router.delete('/:id', (req, res) => {
       const item = dataStore.remove('reminders', req.params.id);
-      if (!item) return res.status(404).json({ message: 'Reminder not found.' });
+      if (!item) return res.sendError(404, 'Reminder not found.', 'REMINDER_NOT_FOUND');
       eventBus.emitEvent('reminder.deleted', { moduleId: manifest.id, item });
-      return res.json({ success: true, item });
+      return res.sendOk({ success: true, item });
     });
 
     app.use(manifest.routesBasePath, router);

@@ -11,6 +11,7 @@ export const frontendModules = [
     category: 'planning',
     description: 'View and manage class periods, routines, and weekly flow.',
     icon: 'Calendar',
+    allowedRoles: ['teacher', 'admin'],
     panel: ScheduleOrganizerPanel
   },
   {
@@ -19,6 +20,7 @@ export const frontendModules = [
     category: 'productivity',
     description: 'Track deadlines, recurring tasks, and linked prep reminders.',
     icon: 'Reminders',
+    allowedRoles: ['teacher', 'admin'],
     panel: ReminderCenterPanel
   },
   {
@@ -27,6 +29,7 @@ export const frontendModules = [
     category: 'planning',
     description: 'Draft lesson flows with objectives, duration, and teaching focus.',
     icon: 'Lessons',
+    allowedRoles: ['teacher', 'admin'],
     panel: LessonPlannerPanel
   },
   {
@@ -35,6 +38,7 @@ export const frontendModules = [
     category: 'content-creation',
     description: 'Prepare worksheet structures and export polished files.',
     icon: 'Worksheets',
+    allowedRoles: ['teacher', 'admin'],
     panel: WorksheetDesignerPanel
   },
   {
@@ -43,6 +47,7 @@ export const frontendModules = [
     category: 'library',
     description: 'Store and tag teaching attachments, source notes, and reusable files.',
     icon: 'Vault',
+    allowedRoles: ['teacher', 'admin'],
     panel: ResourceVaultPanel
   }
 ];

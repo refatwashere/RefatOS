@@ -55,7 +55,7 @@ async function login(agent, email = 'refat@local.test', password = 'refatos123')
     .send({ email, password })
     .expect(200);
 
-  return response.body.token;
+  return response.body.accessToken;
 }
 
 function authAgent(app, token) {

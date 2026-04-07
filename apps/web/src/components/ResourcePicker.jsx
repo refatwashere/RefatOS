@@ -67,8 +67,9 @@ export default function ResourcePicker({ resources = [], selectedIds = [], onCha
                 <div>
                   <strong>{item.title}</strong>
                   <p className="muted tiny-text">
-                    {item.originalName} {item.tags?.length ? `| ${item.tags.join(', ')}` : ''}
+                    {item.originalName} {item.tags?.length ? `| ${item.tags.join(', ')}` : ''} {item.previewKind ? `| ${item.previewKind}` : ''}
                   </p>
+                  {item.linkedTo?.length ? <p className="muted tiny-text">Attached: {item.linkedTo.map((link) => `${link.type}:${link.id}`).join(', ')}</p> : null}
                 </div>
               </label>
             ))}

@@ -11,6 +11,16 @@ This file serves two audiences:
 
 - Added a deployment-status warning to the main README so hosting limits are visible from the repo front page
 - Added a root `AGENTS.md` rule to keep `CHANGELOG.md` updated after substantive repo changes
+- Implemented the v1.4 upgrade branch with access/refresh token auth, session persistence, role middleware, auth rate limiting, request logging, and standardized API errors
+- Added a SQLite-backed storage adapter boundary plus PostgreSQL-ready contract notes for future runtime expansion
+- Added persisted notifications plus in-app notification routes and dashboard/topbar surfaces
+- Upgraded the scheduler to date-based calendar entries with week/month frontend views
+- Upgraded worksheet drafting to support MCQ, short, structured, and diagram question types with structured parts
+- Expanded Resource Vault metadata to support explicit attachment targets and preview information
+- Integrated the SimplerOS-style section architecture into a real pre-login landing shell for RefatOS
+- Added frontend compatibility for legacy v1.3-style login responses so deployed demo login does not break against the older backend contract
+- Refined frontend project organization by moving page-level and shell-level UI out of generic `components/` and reducing `App.jsx` sprawl
+- Refined backend project organization by extracting auth/platform routes and shared notification event wiring out of `app.js`
 
 ### v1.3 Complete
 
@@ -47,6 +57,62 @@ Key outcomes:
   - links directly to the InfinityFree + Render guide
 - Added root `AGENTS.md`
   - encodes a repo-local instruction that future substantive changes should also update `CHANGELOG.md`
+- Created branch `feature/v1.4-full-upgrade`
+  - carried forward the existing local working tree as requested
+- Reworked backend auth in `apps/api/src/core/auth.js` and `apps/api/src/app.js`
+  - replaced single demo bearer-token flow with access token + refresh token sessions
+  - added persisted `sessions` records
+  - added `/api/auth/refresh` and `/api/auth/logout`
+  - kept password hashing with `scrypt`
+- Added backend middleware and response support
+  - `apps/api/src/core/apiResponse.js`
+  - `apps/api/src/middleware/requestLogger.js`
+  - `apps/api/src/middleware/rateLimit.js`
+  - `apps/api/src/middleware/requireRole.js`
+  - updated `errorHandler` and `notFound` to standardized error payloads
+- Refactored storage in `apps/api/src/core/dataStore.js`
+  - added adapter boundary with `core/storage/createAdapter.js`
+  - added live SQLite adapter
+  - added PostgreSQL contract placeholder
+  - added forward-only SQLite schema migration for older local databases
+  - added `sessions` and `notifications` tables
+  - expanded `scheduleItems`, `lessonPlans`, `worksheetDrafts`, and `resources` records
+- Updated backend module contracts
+  - `schedule-organizer` now stores date-based calendar entries
+  - `lesson-planner` now stores lesson `steps`
+  - `worksheet-designer` now supports typed questions, parts, and richer export spec data
+  - `resource-vault` now supports `linkedTo`, `previewKind`, and `sizeBytes`
+- Updated frontend app/session flow
+  - `apps/web/src/utils/api.js` now retries through refresh tokens
+  - Zustand store now persists both access and refresh tokens
+  - app shell now shows role and notification state
+- Updated frontend module UX
+  - schedule panel now renders week/month calendar views
+  - resource panel now edits explicit attachment targets
+  - worksheet panel now edits MCQ options and structured parts
+- Updated signed-out frontend experience
+  - integrated `apps/web/src/components/LandingPage.jsx` as the real pre-login shell
+  - kept the existing demo login behavior, but moved it into the landing experience instead of showing a bare login screen first
+- Added frontend compatibility fallback in auth loading
+  - accepts legacy `token` login payloads in addition to v1.4 `accessToken`
+  - falls back cleanly when `/api/notifications` is missing on an older backend
+  - replaces raw network `TypeError` fetch failures with a clearer API reachability message
+- Refined frontend organization
+  - moved the pre-login page into `apps/web/src/features/landing/LandingPage.jsx`
+  - extracted the authenticated workspace frame into `apps/web/src/features/app/AppShell.jsx`
+  - reduced `apps/web/src/App.jsx` to composition/gating instead of keeping all top-level UI inline
+- Refined backend organization
+  - extracted auth/session routing into `apps/api/src/routes/auth.js`
+  - extracted health/templates/notifications routing into `apps/api/src/routes/platform.js`
+  - extracted shared notification event listeners into `apps/api/src/events/registerNotificationHandlers.js`
+  - reduced `apps/api/src/app.js` to application assembly instead of keeping auth, platform, and event logic inline
+- Refreshed packaging metadata
+  - regenerated `package-lock.json` so workspace lockfile versions match the `0.4.0` package manifests before commit/push
+- Updated docs
+  - refreshed `README.md`, `docs/API.md`, and `docs/ARCHITECTURE.md` to reflect v1.4 behavior
+- Verification
+  - `npm run test:api`
+  - `npm run build`
 
 ## Repository History
 

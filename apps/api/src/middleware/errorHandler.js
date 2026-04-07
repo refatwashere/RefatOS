@@ -1,9 +1,17 @@
 export function errorHandler(err, req, res, next) {
-  if ((err.status || 500) >= 500) {
+  const status = err.status || 500;
+  const code = err.code || (status >= 500 ? 'INTERNAL_ERROR' : 'REQUEST_ERROR');
+
+  if (status >= 500) {
     console.error('[RefatOS API Error]', err);
   }
-  res.status(err.status || 500).json({
-    message: err.message || 'Internal server error',
-    path: req.path
+
+  res.status(status).json({
+    ok: false,
+    error: {
+      code,
+      message: err.message || 'Internal server error',
+      path: req.path
+    }
   });
 }

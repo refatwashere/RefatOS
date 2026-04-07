@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import Database from 'better-sqlite3';
 import { env as defaultEnv } from '../config/env.js';
 import { hashPassword } from './auth.js';
+import { createStorageAdapter } from './storage/createAdapter.js';
 
 const tableConfigs = {
   users: {
@@ -14,16 +14,41 @@ const tableConfigs = {
       role: 'TEXT NOT NULL'
     }
   },
+  sessions: {
+    name: 'sessions',
+    columns: {
+      userId: 'TEXT NOT NULL',
+      tokenHash: 'TEXT NOT NULL',
+      expiresAt: 'TEXT NOT NULL',
+      revokedAt: 'TEXT',
+      lastUsedAt: 'TEXT'
+    }
+  },
+  notifications: {
+    name: 'notifications',
+    columns: {
+      userId: 'TEXT NOT NULL',
+      type: 'TEXT NOT NULL',
+      title: 'TEXT NOT NULL',
+      message: 'TEXT NOT NULL',
+      status: 'TEXT NOT NULL',
+      linkedTo: 'TEXT',
+      scheduledFor: 'TEXT',
+      readAt: 'TEXT'
+    }
+  },
   scheduleItems: {
     name: 'scheduleItems',
     columns: {
-      day: 'TEXT NOT NULL',
-      startTime: 'TEXT NOT NULL',
-      endTime: 'TEXT NOT NULL',
+      title: 'TEXT NOT NULL',
       subject: 'TEXT NOT NULL',
       className: 'TEXT NOT NULL',
       room: 'TEXT',
-      note: 'TEXT'
+      note: 'TEXT',
+      startsAt: 'TEXT NOT NULL',
+      endsAt: 'TEXT NOT NULL',
+      linkedLessonId: 'TEXT',
+      calendarView: 'TEXT NOT NULL'
     }
   },
   reminders: {
@@ -51,9 +76,10 @@ const tableConfigs = {
       starter: 'TEXT',
       mainActivity: 'TEXT',
       assessment: 'TEXT',
-      resourceIds: 'TEXT NOT NULL'
+      resourceIds: 'TEXT NOT NULL',
+      steps: 'TEXT NOT NULL'
     },
-    jsonColumns: ['resourceIds']
+    jsonColumns: ['resourceIds', 'steps']
   },
   worksheetDrafts: {
     name: 'worksheetDrafts',
@@ -80,9 +106,12 @@ const tableConfigs = {
       mimeType: 'TEXT NOT NULL',
       tags: 'TEXT NOT NULL',
       moduleLinks: 'TEXT NOT NULL',
-      path: 'TEXT'
+      linkedTo: 'TEXT NOT NULL',
+      previewKind: 'TEXT NOT NULL',
+      path: 'TEXT',
+      sizeBytes: 'INTEGER'
     },
-    jsonColumns: ['tags', 'moduleLinks']
+    jsonColumns: ['tags', 'moduleLinks', 'linkedTo']
   },
   templates: {
     name: 'templates',
@@ -118,6 +147,34 @@ function ensureDirectories(runtimeEnv) {
   ensureDirectory(runtimeEnv.exportDir);
 }
 
+function getNextWeekDate(dayName) {
+  const targetDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const now = new Date();
+  const base = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const delta = (targetDays.indexOf(dayName) - base.getUTCDay() + 7) % 7;
+  base.setUTCDate(base.getUTCDate() + delta);
+  return base;
+}
+
+function buildScheduleIso(dayName, timeValue) {
+  const date = getNextWeekDate(dayName);
+  const [hours, minutes] = timeValue.split(':').map(Number);
+  date.setUTCHours(hours, minutes, 0, 0);
+  return date.toISOString();
+}
+
+function loosenColumnDefinition(type) {
+  return type.replace(/\s+NOT NULL/gi, '');
+}
+
+function buildLessonSteps(topic) {
+  return [
+    { id: 'step-1', title: 'Starter', description: `Open the lesson with a quick recall about ${topic}.`, resourceIds: [] },
+    { id: 'step-2', title: 'Main task', description: `Guide students through the core activity for ${topic}.`, resourceIds: [] },
+    { id: 'step-3', title: 'Assessment', description: `Close with a short check for understanding on ${topic}.`, resourceIds: [] }
+  ];
+}
+
 function createSeedData(runtimeEnv) {
   return {
     users: [
@@ -131,28 +188,48 @@ function createSeedData(runtimeEnv) {
         role: 'teacher'
       }
     ],
+    sessions: [],
+    notifications: [
+      {
+        id: 'notifications-1',
+        userId: 'users-1',
+        type: 'reminder',
+        title: 'Class reminder',
+        message: 'You have a Physics class coming up soon.',
+        status: 'unread',
+        linkedTo: 'scheduleItems-1',
+        scheduledFor: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        readAt: null,
+        createdAt: '2026-04-05T00:00:00.000Z',
+        updatedAt: '2026-04-05T00:00:00.000Z'
+      }
+    ],
     scheduleItems: [
       {
         id: 'scheduleItems-1',
-        day: 'Sunday',
-        startTime: '08:00',
-        endTime: '08:40',
+        title: 'Physics | STD IX',
         subject: 'Physics',
         className: 'STD IX',
         room: 'Room 3',
         note: 'Pendulum practical prep',
+        startsAt: buildScheduleIso('Sunday', '08:00'),
+        endsAt: buildScheduleIso('Sunday', '08:40'),
+        linkedLessonId: null,
+        calendarView: 'week',
         createdAt: '2026-04-05T00:00:00.000Z',
         updatedAt: '2026-04-05T00:00:00.000Z'
       },
       {
         id: 'scheduleItems-2',
-        day: 'Monday',
-        startTime: '10:00',
-        endTime: '10:40',
+        title: 'Mathematics | STD VI',
         subject: 'Mathematics',
         className: 'STD VI',
         room: 'Room 1',
         note: 'Revision on fractions',
+        startsAt: buildScheduleIso('Monday', '10:00'),
+        endsAt: buildScheduleIso('Monday', '10:40'),
+        linkedLessonId: null,
+        calendarView: 'week',
         createdAt: '2026-04-05T00:00:00.000Z',
         updatedAt: '2026-04-05T00:00:00.000Z'
       }
@@ -185,6 +262,7 @@ function createSeedData(runtimeEnv) {
         mainActivity: 'Measure time for 10 oscillations for different lengths.',
         assessment: 'Exit ticket on time period and oscillation.',
         resourceIds: [],
+        steps: buildLessonSteps('Simple Pendulum'),
         createdAt: '2026-04-05T00:00:00.000Z',
         updatedAt: '2026-04-05T00:00:00.000Z'
       }
@@ -199,8 +277,12 @@ function createSeedData(runtimeEnv) {
         marks: 25,
         duration: '40 min',
         instructions: 'Show all working. Use dotted answer spaces.',
-        questionCount: 6,
-        questionItems: [],
+        questionCount: 3,
+        questionItems: [
+          { number: 1, type: 'mcq', prompt: 'Choose the correct unit of current.', marks: 2, options: ['Volt', 'Ampere', 'Ohm', 'Watt'], answer: 'Ampere' },
+          { number: 2, type: 'structured', prompt: 'Explain Newton’s Second Law', marks: 5, lines: 4, parts: [{ label: 'a', prompt: 'State the law.', marks: 2 }, { label: 'b', prompt: 'Give one example.', marks: 3 }] },
+          { number: 3, type: 'diagram', prompt: 'Draw a simple circuit diagram.', marks: 3, lines: 1, diagramSpace: true }
+        ],
         generatedFromLessonId: null,
         resourceIds: [],
         createdAt: '2026-04-05T00:00:00.000Z',
@@ -215,7 +297,10 @@ function createSeedData(runtimeEnv) {
         mimeType: 'application/pdf',
         tags: ['science', 'pendulum', 'std-vi'],
         moduleLinks: ['lesson-planner'],
+        linkedTo: [],
+        previewKind: 'document',
         path: '',
+        sizeBytes: 0,
         createdAt: '2026-04-05T00:00:00.000Z',
         updatedAt: '2026-04-05T00:00:00.000Z'
       }
@@ -266,6 +351,13 @@ function createUpdateStatement(config) {
   return `UPDATE ${config.name} SET ${assignments} WHERE id = @id`;
 }
 
+function derivePreviewKind(mimeType = '') {
+  if (mimeType.startsWith('image/')) return 'image';
+  if (mimeType.includes('pdf')) return 'document';
+  if (mimeType.startsWith('video/')) return 'video';
+  return 'file';
+}
+
 function normalizeStoredItem(key, item) {
   const config = tableConfigs[key];
   if (!config) return item;
@@ -282,8 +374,40 @@ function normalizeStoredItem(key, item) {
     }
   }
 
+  if (key === 'scheduleItems') {
+    if (!normalized.startsAt && normalized.day && normalized.startTime) {
+      normalized.startsAt = buildScheduleIso(normalized.day, normalized.startTime);
+    }
+    if (!normalized.endsAt && normalized.day && normalized.endTime) {
+      normalized.endsAt = buildScheduleIso(normalized.day, normalized.endTime);
+    }
+    if (!normalized.title) {
+      normalized.title = `${normalized.subject} | ${normalized.className}`;
+    }
+    normalized.calendarView = normalized.calendarView || 'week';
+  }
+
+  if (key === 'resources') {
+    normalized.linkedTo = Array.isArray(normalized.linkedTo) ? normalized.linkedTo : [];
+    normalized.previewKind = normalized.previewKind || derivePreviewKind(normalized.mimeType);
+    normalized.sizeBytes = Number(normalized.sizeBytes || 0);
+  }
+
+  if (key === 'notifications') {
+    normalized.status = normalized.status || 'unread';
+  }
+
+  if (key === 'lessonPlans') {
+    normalized.steps = Array.isArray(normalized.steps) ? normalized.steps : buildLessonSteps(normalized.topic || 'Lesson');
+  }
+
   if (key === 'reminders' && normalized.parentReminderId === undefined) {
     normalized.parentReminderId = null;
+  }
+
+  if (key === 'sessions') {
+    normalized.revokedAt = normalized.revokedAt || null;
+    normalized.lastUsedAt = normalized.lastUsedAt || null;
   }
 
   return normalized;
@@ -315,11 +439,29 @@ function deserializeRow(key, row) {
     item[field] = safeJsonParse(item[field], field === 'payload' ? {} : []);
   }
 
+  if (key === 'scheduleItems') {
+    if (!item.startsAt && item.day && item.startTime) {
+      item.startsAt = buildScheduleIso(item.day, item.startTime);
+    }
+    if (!item.endsAt && item.day && item.endTime) {
+      item.endsAt = buildScheduleIso(item.day, item.endTime);
+    }
+    item.title = item.title || `${item.subject} | ${item.className}`;
+    item.calendarView = item.calendarView || 'week';
+
+    const startDate = new Date(item.startsAt);
+    const endDate = new Date(item.endsAt);
+    item.day = startDate.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+    item.date = item.startsAt.slice(0, 10);
+    item.startTime = startDate.toISOString().slice(11, 16);
+    item.endTime = endDate.toISOString().slice(11, 16);
+  }
+
   return item;
 }
 
-function ensureSchema(db) {
-  db.exec(`
+function ensureSchema(adapter) {
+  adapter.exec(`
     CREATE TABLE IF NOT EXISTS app_metadata (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -330,7 +472,7 @@ function ensureSchema(db) {
     const columnDefinitions = Object.entries(config.columns)
       .map(([field, type]) => `${field} ${type}`)
       .join(', ');
-    db.exec(`
+    adapter.exec(`
       CREATE TABLE IF NOT EXISTS ${key} (
         id TEXT PRIMARY KEY,
         createdAt TEXT NOT NULL,
@@ -338,12 +480,19 @@ function ensureSchema(db) {
         ${columnDefinitions}
       );
     `);
+
+    const existingColumns = adapter.prepare(`PRAGMA table_info(${key})`).all().map((column) => column.name);
+    for (const [field, type] of Object.entries(config.columns)) {
+      if (!existingColumns.includes(field)) {
+        adapter.exec(`ALTER TABLE ${key} ADD COLUMN ${field} ${loosenColumnDefinition(type)};`);
+      }
+    }
   }
 }
 
-function isStoreEmpty(db) {
+function isStoreEmpty(adapter) {
   return storeKeys.every((key) => {
-    const result = db.prepare(`SELECT COUNT(*) AS count FROM ${key}`).get();
+    const result = adapter.prepare(`SELECT COUNT(*) AS count FROM ${key}`).get();
     return Number(result.count) === 0;
   });
 }
@@ -362,13 +511,20 @@ function readLegacyStore(runtimeEnv) {
   }
 }
 
-function importStore(db, store) {
+function payloadFromStore(store) {
+  return storeKeys.reduce((accumulator, key) => {
+    accumulator[key] = (store[key] || []).map((item) => normalizeStoredItem(key, item));
+    return accumulator;
+  }, {});
+}
+
+function importStore(adapter, store) {
   const insertions = storeKeys.map((key) => {
-    const statement = db.prepare(createInsertStatement(tableConfigs[key]));
+    const statement = adapter.prepare(createInsertStatement(tableConfigs[key]));
     return { key, statement };
   });
 
-  const insertTransaction = db.transaction((payload) => {
+  const insertTransaction = adapter.transaction((payload) => {
     for (const { key, statement } of insertions) {
       const items = Array.isArray(payload[key]) ? payload[key] : [];
       for (const item of items) {
@@ -380,41 +536,34 @@ function importStore(db, store) {
   insertTransaction(payloadFromStore(store));
 }
 
-function payloadFromStore(store) {
-  return storeKeys.reduce((accumulator, key) => {
-    accumulator[key] = (store[key] || []).map((item) => normalizeStoredItem(key, item));
-    return accumulator;
-  }, {});
-}
-
-function setMetadata(db, key, value) {
-  db.prepare(`
+function setMetadata(adapter, key, value) {
+  adapter.prepare(`
     INSERT INTO app_metadata (key, value)
     VALUES (?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `).run(key, String(value));
 }
 
-function getMetadata(db, key) {
-  const result = db.prepare('SELECT value FROM app_metadata WHERE key = ?').get(key);
+function getMetadata(adapter, key) {
+  const result = adapter.prepare('SELECT value FROM app_metadata WHERE key = ?').get(key);
   return result?.value ?? null;
 }
 
-function bootstrapDatabase(db, runtimeEnv) {
-  if (!isStoreEmpty(db)) {
+function bootstrapDatabase(adapter, runtimeEnv) {
+  if (!isStoreEmpty(adapter)) {
     return;
   }
 
   const legacyStore = readLegacyStore(runtimeEnv);
   if (legacyStore) {
-    importStore(db, legacyStore);
-    setMetadata(db, 'bootstrapSource', 'legacy-import');
-    setMetadata(db, 'legacyImportComplete', 'true');
+    importStore(adapter, legacyStore);
+    setMetadata(adapter, 'bootstrapSource', 'legacy-import');
+    setMetadata(adapter, 'legacyImportComplete', 'true');
     return;
   }
 
-  importStore(db, createSeedData(runtimeEnv));
-  setMetadata(db, 'bootstrapSource', 'seed');
+  importStore(adapter, createSeedData(runtimeEnv));
+  setMetadata(adapter, 'bootstrapSource', 'seed');
 }
 
 function generateId(key) {
@@ -431,47 +580,52 @@ function sortByCreatedDesc(items) {
 
 export function createDataStore(runtimeEnv = defaultEnv) {
   ensureDirectories(runtimeEnv);
-  const db = new Database(runtimeEnv.sqlitePath);
-  db.pragma('journal_mode = WAL');
-  ensureSchema(db);
-  bootstrapDatabase(db, runtimeEnv);
+  const adapterBundle = createStorageAdapter(runtimeEnv);
+  const adapter = adapterBundle.runtime;
+  ensureSchema(adapter);
+  bootstrapDatabase(adapter, runtimeEnv);
 
   const listStatements = Object.fromEntries(
     storeKeys.map((key) => [
       key,
-      db.prepare(`SELECT * FROM ${key}`)
+      adapter.prepare(`SELECT * FROM ${key}`)
     ])
   );
 
   const getStatements = Object.fromEntries(
     storeKeys.map((key) => [
       key,
-      db.prepare(`SELECT * FROM ${key} WHERE id = ?`)
+      adapter.prepare(`SELECT * FROM ${key} WHERE id = ?`)
     ])
   );
 
   const removeStatements = Object.fromEntries(
     storeKeys.map((key) => [
       key,
-      db.prepare(`DELETE FROM ${key} WHERE id = ?`)
+      adapter.prepare(`DELETE FROM ${key} WHERE id = ?`)
     ])
   );
 
   const insertStatements = Object.fromEntries(
     storeKeys.map((key) => [
       key,
-      db.prepare(createInsertStatement(tableConfigs[key]))
+      adapter.prepare(createInsertStatement(tableConfigs[key]))
     ])
   );
 
   const updateStatements = Object.fromEntries(
     storeKeys.map((key) => [
       key,
-      db.prepare(createUpdateStatement(tableConfigs[key]))
+      adapter.prepare(createUpdateStatement(tableConfigs[key]))
     ])
   );
 
   return {
+    adapter: {
+      runtime: adapter.type,
+      postgresContract: adapterBundle.contract
+    },
+
     list(key) {
       return sortByCreatedDesc(listStatements[key].all().map((row) => deserializeRow(key, row)));
     },
@@ -524,7 +678,7 @@ export function createDataStore(runtimeEnv = defaultEnv) {
     },
 
     close() {
-      db.close();
+      adapter.close();
     },
 
     paths: {
@@ -537,7 +691,10 @@ export function createDataStore(runtimeEnv = defaultEnv) {
 
     metadata: {
       get(key) {
-        return getMetadata(db, key);
+        return getMetadata(adapter, key);
+      },
+      set(key, value) {
+        return setMetadata(adapter, key, value);
       }
     }
   };

@@ -1,6 +1,6 @@
 {
   "name": "@refatos/api",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "main": "src/server.js",
   "scripts": {
@@ -10,7 +10,7 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@refatos/shared": "0.3.0",
+    "@refatos/shared": "0.4.0",
     "better-sqlite3": "^11.8.1",
     "cors": "^2.8.5",
     "docx": "^9.5.1",
